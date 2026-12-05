@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Картки для повторення</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Картки для повторення</h1>
+    <p class="sub">Вставте конспект пари — локальна модель зробить з нього флеш-картки. Усе працює на вашому компʼютері через Ollama, без хмарних API.</p>
+  </header>
+
+  <main>
+    <section class="panel" id="input-panel">
+      <label for="notes">Конспект</label>
+      <textarea id="notes" rows="12" placeholder="Наприклад: Перплексія — це exp від середньої крос-ентропії на тексті. Чим менша перплексія, тим краще модель передбачає текст..."></textarea>
+      <div class="meta-row">
+        <span id="notes-stats">0 символів · ~0 токенів</span>
+        <button type="button" id="sample-btn" class="link">Вставити приклад</button>
+      </div>
+
+      <div class="controls">
+        <label>Карток
+          <select id="n-cards">
+            <option>3</option><option>5</option><option selected>8</option><option>12</option>
+          </select>
+        </label>
+        <details>
+          <summary>Налаштування</summary>
+          <label>Адреса API <input id="base-url" value="http://localhost:11434/v1"></label>
+          <label>Модель <input id="model" value="kartky"></label>
+          <label>Контекст моделі (num_ctx з Modelfile) <input id="num-ctx" type="number" value="8192"></label>
+          <label>Таймаут, с <input id="timeout" type="number" value="120"></label>
+        </details>
+        <button type="button" id="gen-btn" class="primary">Згенерувати картки</button>
+        <button type="button" id="stop-btn" hidden>Зупинити</button>
+      </div>
+
+      <div id="status" role="status" aria-live="polite"></div>
+      <pre id="raw" hidden></pre>
+    </section>
+
+    <section class="panel" id="cards-panel" hidden>
+      <div class="cards-head">
+        <h2 id="deck-title">Картки</h2>
+        <div class="actions">
+          <button type="button" id="flip-all">Перевернути всі</button>
+          <button type="button" id="export-tsv">Експорт для Anki (.tsv)</button>
+          <button type="button" id="export-json">Експорт JSON</button>
+        </div>
+      </div>
+      <p class="hint">Натисніть на картку, щоб побачити відповідь.</p>
+      <div id="cards"></div>
+      <p id="stats-line" class="hint"></p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
