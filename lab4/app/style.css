@@ -1,0 +1,114 @@
+:root {
+  --bg: #f6f5f1;
+  --panel: #ffffff;
+  --ink: #1b1b1a;
+  --muted: #6b6a66;
+  --line: #dddbd3;
+  --accent: #2a62c9;
+  --accent-ink: #ffffff;
+  --card-front: #ffffff;
+  --card-back: #eef3fc;
+  --error-bg: #fdecea;
+  --error-ink: #8a1c12;
+  --warn-bg: #fff6dc;
+  --warn-ink: #6b4d00;
+  --ok-ink: #1d6b35;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151515;
+    --panel: #1f1f1e;
+    --ink: #ecebe6;
+    --muted: #a3a29c;
+    --line: #3a3936;
+    --accent: #6f9cf0;
+    --accent-ink: #0d1626;
+    --card-front: #262625;
+    --card-back: #1d2a40;
+    --error-bg: #3d1d1a;
+    --error-ink: #ffb4a8;
+    --warn-bg: #3a3014;
+    --warn-ink: #f3d78a;
+    --ok-ink: #8fd6a2;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+header, main { max-width: 960px; margin: 0 auto; padding: 0 16px; }
+header { padding-top: 24px; }
+h1 { margin: 0 0 4px; font-size: 1.6rem; }
+h2 { margin: 0; font-size: 1.2rem; }
+.sub, .hint { color: var(--muted); margin: 0 0 12px; }
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+label { display: block; font-weight: 600; margin-bottom: 4px; }
+textarea, input, select {
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+}
+textarea { resize: vertical; }
+.meta-row { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.9rem; margin: 4px 0 12px; }
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.controls > label { width: 110px; margin: 0; }
+.controls details { flex: 1 1 240px; }
+.controls details label { font-weight: 400; margin-top: 6px; }
+button {
+  font: inherit;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button:disabled { opacity: 0.55; cursor: progress; }
+button.link { border: none; background: none; color: var(--accent); padding: 0; }
+#status { margin-top: 12px; min-height: 1.5em; }
+#status.error { background: var(--error-bg); color: var(--error-ink); padding: 10px 12px; border-radius: 8px; white-space: pre-line; }
+#status.warn { background: var(--warn-bg); color: var(--warn-ink); padding: 10px 12px; border-radius: 8px; white-space: pre-line; }
+#status.ok { color: var(--ok-ink); }
+.spinner {
+  display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px;
+  border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+#raw {
+  max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  background: var(--bg); border: 1px dashed var(--line); border-radius: 8px; padding: 8px; font-size: 0.85rem;
+}
+.cards-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.card { perspective: 1000px; min-height: 170px; cursor: pointer; }
+.card-inner {
+  position: relative; width: 100%; height: 100%; min-height: 170px;
+  transition: transform 0.45s; transform-style: preserve-3d;
+}
+.card.flipped .card-inner { transform: rotateY(180deg); }
+.face {
+  position: absolute; inset: 0; padding: 14px; border-radius: 10px; border: 1px solid var(--line);
+  backface-visibility: hidden; overflow: auto;
+}
+.front { background: var(--card-front); }
+.back { background: var(--card-back); transform: rotateY(180deg); }
+.face .num { color: var(--muted); font-size: 0.8rem; display: block; margin-bottom: 6px; }
+.front p { font-weight: 600; margin: 0; }
+.back p { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .card-inner { transition: none; } }
