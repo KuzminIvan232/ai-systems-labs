@@ -1,0 +1,9 @@
+# Аудіозаписи пар і повні розшифровки не публікуються
+*.m4a
+*.mp3
+*.wav
+*.ogg
+*.opus
+transcript.json
+transcript.txt
+solution/.venv/
