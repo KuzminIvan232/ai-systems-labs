@@ -1,0 +1,6 @@
+# Розпізнавання мовлення (ставиться одне з двох залежно від платформи).
+# Apple Silicon (M1–M4): Whisper на MLX, рахує на GPU Mac.
+mlx-whisper==0.4.3; sys_platform == "darwin" and platform_machine == "arm64"
+# Інші платформи (Windows / Linux / Intel Mac): CTranslate2-реалізація Whisper.
+faster-whisper==1.2.1; sys_platform != "darwin" or platform_machine != "arm64"
+# Усе інше (LLM-клієнт, .ics, оцінка) написано на стандартній бібліотеці Python.

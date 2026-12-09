@@ -1,0 +1,15 @@
+RAG
+ембединг
+токенізація
+трансформер
+LoRA
+QLoRA
+fine-tuning
+FAISS
+BM25
+reranking
+крос-енкодер
+косинусна подібність
+Qwen
+Ollama
+промпт
