@@ -208,6 +208,35 @@ class UnitTest(unittest.TestCase):
             self.assertNotIn(secret, s)
         self.assertIn("Moodle", s)  # назву сервісу не чіпаємо
 
+    def test_anonymizer_real_patterns(self):
+        an = Anonymizer([])
+        an.sender("Олег Власенко (via Google Chat)", "chat-noreply@google.com")
+        s = an.text("Користувач Олег Власенко надіслав повідомлення. Ігошев Кирило дав відгук. "
+                    "Пар з І.О. Рафальським не буде. Житомирська Політехніка, Комп'ютерні мережі.")
+        for secret in ("Олег", "Власенко", "Ігошев", "Кирило", "Рафальськ"):
+            self.assertNotIn(secret, s)
+        self.assertIn("Житомирська Політехніка", s)
+
+    def test_date_without_basis_dropped(self):
+        from dedlainy.extract import validate_item
+        from dedlainy.mail import Mail
+        import datetime as dt
+        d = dt.datetime(2026, 12, 10, 1, 33).astimezone()
+        m = Mail("x", d, "", "", "Повідомлення", "Лаб. 2: розмістіть роботу в репозиторії й подайте повторно.")
+        it = validate_item({"task": "Подати лаб. 2", "due_date": "2026-12-10", "quote": "подайте повторно"}, m)
+        self.assertEqual(it["due_date"], "")
+        m2 = Mail("y", d, "", "", "Тест", "Тест закривається сьогодні о 18:00.")
+        it2 = validate_item({"task": "Пройти тест", "due_date": "2026-12-10", "quote": "закривається сьогодні о 18:00"}, m2)
+        self.assertEqual(it2["due_date"], "2026-12-10")
+
+    def test_merge_keeps_numbered_tasks_apart(self):
+        from dedlainy.extract import merge_items
+        res = {"is_study": True, "course": "МАПЗ", "items": [
+            {"task": f"Надіслати відеозахист лабораторної роботи №{n}", "kind": "захист", "due_date": "",
+             "due_time": "", "quote": "", "verified": True} for n in (5, 6, 7, 8)]}
+        out = merge_items([({"msg_id": "a", "date": "2026-12-10T01:33", "subject": "s"}, res)])
+        self.assertEqual(len(out), 4)
+
     def test_imap_needs_credentials(self):
         import os
         os.environ.pop("DEDLAINY_IMAP_USER", None)

@@ -48,6 +48,7 @@ def _save_outputs(out: Path, state: dict, include_unverified: bool = False) -> l
     per_mail = [(m, m["result"]) for m in state["mails"].values() if m.get("result")]
     deadlines = merge_items(per_mail)
     state["stats"] = {"mails": len(state["mails"]),
+                      "candidates": sum(bool(m.get("candidate")) for m in state["mails"].values()),
                       "study": sum(bool(m.get("result") and m["result"]["is_study"]) for m in state["mails"].values())}
     (out / "state.json").write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "deadlines.json").write_text(json.dumps(deadlines, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -103,6 +103,19 @@ def quote_found(quote: str, m: Mail) -> bool:
     return False
 
 
+MONTHS = r"січ|лют|берез|квіт|трав|черв|лип|серп|верес|жовт|листоп|груд|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
+DATE_WORDS = re.compile(
+    rf"\b\d{{1,2}}[./]\d{{1,2}}\b|\b\d{{1,2}}\s*({MONTHS})|\b({MONTHS})\w*\s+\d{{1,2}}\b|\b\d{{1,2}}:\d{{2}}\b|"
+    r"сьогодн|завтра|післязавтра|понеділ|вівтор|серед|четвер|п.ятниц|субот|неділ|тижн|тиждень|до кінця|"
+    r"today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|week",
+    re.I,
+)
+
+
+def has_date_words(text: str) -> bool:
+    return bool(DATE_WORDS.search(text or ""))
+
+
 def validate_item(it: dict, m: Mail) -> dict:
     it["task"] = str(it.get("task", "")).strip()
     it["kind"] = it.get("kind") if it.get("kind") in KINDS else "інше"
@@ -113,6 +126,12 @@ def validate_item(it: dict, m: Mail) -> dict:
         it["due_date"] = d.isoformat() if d0 - dt.timedelta(days=1) <= d <= d0 + dt.timedelta(days=366) else ""
     except ValueError:
         it["due_date"] = ""
+    # Модель любить підставляти дату листа, коли строку не названо. Дату приймаємо, лише якщо в листі
+    # взагалі є згадка про дату/день/час, а дата «в день листа» — лише якщо про це є в цитаті.
+    if it["due_date"] and (not has_date_words(m.subject + " " + m.body)
+                           or (it["due_date"] == m.day and not has_date_words(str(it.get("quote", ""))))):
+        it["due_date"] = ""
+        it["date_dropped"] = True
     t = str(it.get("due_time", "")).strip()
     it["due_time"] = t if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) else ""
     it["quote"] = str(it.get("quote", "")).strip()
@@ -128,6 +147,10 @@ def _similar(a: str, b: str) -> float:
     return max(seq, len(wa & wb) / len(wa | wb) if wa | wb else 0)
 
 
+def _numbers(s: str) -> set[str]:
+    return set(re.findall(r"\d+", s))
+
+
 def merge_items(per_mail: list[tuple[dict, dict]]) -> list[dict]:
     """Нагадування й повтори зливаються в одне завдання; якщо в пізнішому листі інша дата — строк перенесено.
 
@@ -138,7 +161,9 @@ def merge_items(per_mail: list[tuple[dict, dict]]) -> list[dict]:
         for it in res["items"]:
             src = {"msg_id": m["msg_id"], "date": day, "subject": m["subject"]}
             same = next((d for d in deadlines
-                         if _similar(d["task"], it["task"]) >= 0.6
+                         if d["sources"][-1]["msg_id"] != m["msg_id"]  # завдання з одного листа не зливаємо
+                         and _numbers(d["task"]) == _numbers(it["task"])  # «лаб. 5» і «лаб. 6» — різні завдання
+                         and _similar(d["task"], it["task"]) >= 0.6
                          and (not d["course"] or not res["course"] or _similar(d["course"], res["course"]) >= 0.5)), None)
             if same is None:
                 deadlines.append({

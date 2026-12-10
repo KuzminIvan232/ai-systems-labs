@@ -19,11 +19,29 @@ NOT_PERSON = re.compile(r"google|moodle|classroom|forms|team|support|noreply|no-
                         r"деканат|кафедр|університет|university|admin|info|news|бот|bot", re.I)
 
 
+def _strip_via(name: str) -> str:
+    """«Олег Петренко (via Google Chat)», «Ім'я Прізвище (через Освітній портал)» → лише ім'я."""
+    return re.sub(r"\s*\((via|через)[^)]*\)?", "", name, flags=re.I).strip()
+
+
+# Прізвища в тексті листів (наприклад, «Ігошев Кирило дав відгук», «з І.О. Рафальським»), яких немає серед
+# відправників: ініціали + прізвище, або пара слів з великої літери, де одне має типовий суфікс прізвища.
+INITIALS = re.compile(r"\b[А-ЯІЇЄҐ]\.\s?[А-ЯІЇЄҐ]\.\s?[А-ЯІЇЄҐ][а-яіїєґ'’]+")
+_CAP = r"[А-ЯІЇЄҐ][а-яіїєґ'’]+"
+_SURNAME = r"[А-ЯІЇЄҐ][а-яіїєґ'’]+(?:енк|ов|ев|єв|ськ|цьк|ук|юк|ич|ін|ко|чук|ян)[а-яіїєґ]{0,4}"
+NAME_PAIR = re.compile(rf"\b(?:{_SURNAME}\s+{_CAP}|{_CAP}\s+{_SURNAME})\b")
+NOT_NAME = re.compile(r"Житомир|Київ|Україн|Політехн|Освітн|Моделюван|Комп|Програм|Систем|Сучасн|Проєкт|Проект|"
+                      r"Лаборатор|Тест|Ласкаво|Користувач|Журнал|Google|Moodle|Microsoft|Windows|Linux", re.I)
+
+
 def _looks_like_person(name: str, addr: str) -> bool:
-    """Ім'я людини (2–3 слова з великої літери), а не назва сервісу — інакше затремо «Google» чи «Moodle» в тексті."""
+    """Ім'я людини (2–3 слова з великої літери), а не назва сервісу — інакше затремо «Google» чи «Moodle» в тексті.
+    Для пересланих повідомлень («… (via Google Chat)») адресу не перевіряємо: вона службова, а ім'я — людини."""
+    via = _strip_via(name) != name.strip()
+    name = _strip_via(name)
     words = name.split()
     return (2 <= len(words) <= 3 and all(w[:1].isupper() and w.replace("-", "").replace("'", "").isalpha() for w in words)
-            and not NOT_PERSON.search(name + " " + addr))
+            and not NOT_PERSON.search(name if via else name + " " + addr))
 
 
 class Anonymizer:
@@ -47,7 +65,7 @@ class Anonymizer:
             dom = addr.split("@")[-1] if "@" in addr else ""
             self.sender_map[key] = f"Відправник {len(self.sender_map) + 1}" + (f" (@{dom})" if dom else "")
             if name and _looks_like_person(name, addr):
-                self.add_name(name)
+                self.add_name(_strip_via(name))
         return self.sender_map[key]
 
     def text(self, s: str) -> str:
@@ -58,6 +76,8 @@ class Anonymizer:
         s = PHONE.sub("<телефон>", s)
         for r in self.name_res:
             s = r.sub("<ім'я>", s)
+        s = INITIALS.sub("<ім'я>", s)
+        s = NAME_PAIR.sub(lambda m: m.group(0) if NOT_NAME.search(m.group(0)) else "<ім'я>", s)
         return s
 
     def deep(self, obj):

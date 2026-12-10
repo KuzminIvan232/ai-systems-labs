@@ -21,7 +21,7 @@ def _row(d: dict, today: dt.date) -> str:
     flags = ("" if d.get("verified") else "⚠ ") + ("🔁 " if d.get("history") else "")
     src = d["sources"][0]
     return (f"| {flags}{_cell(d['task'])} | {_cell(d.get('course', ''))} | {when} | {left_s} | "
-            f"{src['date']}: {_cell(src['subject'][:60])} | {len(d['sources'])} |")
+            f"{src['date']}: {_cell(src['subject'][:60] or '(без теми)')} | {len(d['sources'])} |")
 
 
 HEADER = ["| Завдання | Дисципліна | Строк | Залишилось | Лист | Листів |", "|---|---|---|---|---|---|"]
@@ -36,8 +36,8 @@ def render_digest(deadlines: list[dict], today: dt.date | None = None, stats: di
     nodate = [d for d in deadlines if not d.get("due_date")]
     out = [f"# Навчальні дедлайни станом на {today.isoformat()}", ""]
     if stats:
-        out += [f"Опрацьовано листів: {stats.get('mails', 0)}, з них навчальних: {stats.get('study', 0)}. "
-                f"Знайдено завдань: {len(deadlines)}.", ""]
+        out += [f"Опрацьовано листів: {stats.get('mails', 0)}; пройшли фільтр до моделі: {stats.get('candidates', '—')}; "
+                f"модель визнала навчальними: {stats.get('study', 0)}. Знайдено завдань: {len(deadlines)}.", ""]
     out += ["⚠ — цитату з листа не знайдено дослівно, перевірте вручну (у календар такі не потрапляють). "
             "🔁 — строк переносили.", ""]
     for title, rows in (("## Найближчі 7 днів", week), ("## Пізніше", later), ("## Без дати (уточнити)", nodate),
