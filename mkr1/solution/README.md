@@ -28,7 +28,7 @@
 
 ## Встановлення
 
-Перевірено на MacBook Air M4 16 GB. Потрібні Python 3.10+ і Ollama, сторонніх Python-бібліотек немає.
+Перевірено на MacBook Air M4 16 GB. Потрібні Python 3.9+ (підходить системний python3 macOS) і Ollama, сторонніх Python-бібліотек немає.
 
 ```bash
 brew install python@3.12 ollama

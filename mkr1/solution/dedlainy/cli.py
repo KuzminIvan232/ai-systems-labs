@@ -54,7 +54,8 @@ def _save_outputs(out: Path, state: dict, include_unverified: bool = False) -> l
     (out / "digest.md").write_text(render_digest(deadlines, stats=state["stats"]), encoding="utf-8")
     ics = build_ics(deadlines, include_unverified)
     if ics:
-        (out / "deadlines.ics").write_text(ics, encoding="utf-8", newline="")
+        with open(out / "deadlines.ics", "w", encoding="utf-8", newline="") as f:  # CRLF за RFC 5545
+            f.write(ics)
     return deadlines
 
 
