@@ -44,6 +44,8 @@ ANSWERS = {
         item("Написати essay «My future profession»", "2026-12-09", "Термін: 9 груд."),
         # вигадане завдання: цитати в листі немає → має бути позначене ⚠ і не потрапити в календар
         item("Здати презентацію на тему essay", "2026-12-11", "презентацію здати до 11 грудня")]},
+    "Тест до лабораторної": {"is_study": True, "course": "МАПЗ", "items": [
+        item("Пройти тест до лабораторної роботи №2", "2026-10-26", "Closes: понеділок 26 жовтня 2026 09:20 AM", "тест", "09:20")]},
     "Оцінки": {"is_study": True, "course": "Системи ШІ", "items": []},
     "тест у четвер": {"is_study": True, "course": "Англійська мова", "items": [
         item("Тест з лексики units 7–8", "2026-12-10", "we'll have a vocabulary test on units 7–8", "тест"),
@@ -100,9 +102,9 @@ class PipelineTest(unittest.TestCase):
     def test_full_run(self):
         self.run_cli("run", str(MBOX), "--base-url", self.url, "--model", "fake")
         out = self.tmp / "out"
-        # реклама Rozetka і виписка банку відсіяні фільтром без виклику моделі
-        self.assertEqual(len(FakeLLM.calls), 7)
-        self.assertFalse(any("Rozetka" in c or "Виписка" in c for c in FakeLLM.calls))
+        # реклама Rozetka, виписка банку й сповіщення GitLab відсіяні фільтром без виклику моделі
+        self.assertEqual(len(FakeLLM.calls), 8)
+        self.assertFalse(any(w in c for c in FakeLLM.calls for w in ("Rozetka", "Виписка", "pipeline")))
         deadlines = json.loads((out / "deadlines.json").read_text(encoding="utf-8"))
         defense = [d for d in deadlines if "Захист" in d["task"]]
         self.assertEqual(len(defense), 1, "захист з двох листів має злитися")
@@ -118,7 +120,7 @@ class PipelineTest(unittest.TestCase):
         digest = (out / "digest.md").read_text(encoding="utf-8")
         self.assertIn("⚠ Здати презентацію", digest)
         rec = runlog.read(self.log)[-1]
-        self.assertEqual((rec["mails"], rec["candidates"], rec["llm_calls"]), (9, 7, 7))
+        self.assertEqual((rec["mails"], rec["candidates"], rec["llm_calls"]), (11, 8, 8))
 
         # повторний прогін нічого не переобробляє
         FakeLLM.calls = []
@@ -128,10 +130,10 @@ class PipelineTest(unittest.TestCase):
         # оцінка проти розмітки
         self.run_cli("eval", "--gold", str(GOLD))
         ev = json.loads((out / "eval.json").read_text(encoding="utf-8"))
-        self.assertEqual(ev["gold_items"], 8)
+        self.assertEqual(ev["gold_items"], 9)
         self.assertEqual(ev["item_recall"], 1.0)
         self.assertEqual(ev["unverified_false_positives"], 1)
-        self.assertAlmostEqual(ev["manual_tracked_rate"], 3 / 8)
+        self.assertAlmostEqual(ev["manual_tracked_rate"], 4 / 9)
 
         # журнал до/після
         self.run_cli("log-manual", "--mails", "120", "--minutes", "40")
@@ -165,7 +167,7 @@ class PipelineTest(unittest.TestCase):
 class UnitTest(unittest.TestCase):
     def test_parse_and_clean(self):
         mails = load_mails(str(MBOX))
-        self.assertEqual(len(mails), 9)
+        self.assertEqual(len(mails), 11)
         reply = next(m for m in mails if m.subject.startswith("Re:"))
         self.assertNotIn("Нагадую", reply.body)  # процитований попередній лист відрізано
         att = next(m for m in mails if m.attachments == ["Units_7-8_wordlist.pdf"])
@@ -187,9 +189,12 @@ class UnitTest(unittest.TestCase):
         self.assertTrue(is_candidate(pick("Анкетування"))[0])
         self.assertFalse(is_candidate(pick("Чорна"))[0])
         self.assertFalse(is_candidate(pick("Виписка"))[0])
+        self.assertFalse(is_candidate(pick("mapz-kursova"))[0])
+        self.assertTrue(is_candidate(pick("Opens on"))[0])
 
     def test_quote_found(self):
         m = load_mails(str(MBOX))[0]
+        m = next(x for x in load_mails(str(MBOX)) if "Лабораторна 6" in x.subject)
         self.assertTrue(quote_found("Кінцевий термін: субота, 12 грудня 2026", m))
         self.assertTrue(quote_found("кінцевий термін субота 12 грудня 2026 року", m))  # дрібна розбіжність
         self.assertFalse(quote_found("здати до 20 грудня", m))

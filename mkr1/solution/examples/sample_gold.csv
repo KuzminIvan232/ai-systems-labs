@@ -10,3 +10,5 @@ msg_id,date,from,subject,task,due_date,was_tracked
 <m8@example.test>,2026-12-07,a.koval@ztu.edu.ua,Англійська: тест у четвер,Тест з лексики (units 7–8) на парі,2026-12-10,0
 <m8@example.test>,2026-12-07,a.koval@ztu.edu.ua,Англійська: тест у четвер,Принести роздрукований essay,2026-12-10,0
 <m9@example.test>,2026-12-08,noreply@monobank.ua,Виписка за листопад,,,
+<m10@example.test>,2026-10-26,noreply@ztu.edu.ua,Opens on понеділок 26 жовтня 2026 09:02 AM: Тест до лабораторної роботи №2,Пройти тест до лабораторної роботи №2 (МАПЗ),2026-10-26,1
+<m11@example.test>,2026-12-10,gitlab@mg.gitlab.com,mapz-kursova | Failed pipeline for coursework | 674e64a3,,,

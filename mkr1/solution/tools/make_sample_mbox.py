@@ -23,6 +23,11 @@ MAILS = [
      "Ваша робота «Лабораторна 4» оцінена. Оцінка: 9/10.", None, None),
     ("m8", "2026-12-07 16:45", "Андрій Коваль <a.koval@ztu.edu.ua>", "Англійська: тест у четвер",
      "Hi everyone! Reminder: in Thursday's class we'll have a vocabulary test on units 7–8. Please also bring your essays printed.", ["Units_7-8_wordlist.pdf"], None),
+    ("m10", "2026-10-26 08:50", "Не відповідайте на цей лист (через Освітній портал) <noreply@ztu.edu.ua>",
+     "Opens on понеділок 26 жовтня 2026 09:02 AM: Тест до лабораторної роботи №2",
+     "Hi Студент,\n\nThe quiz Тест до лабораторної роботи №2 in course Моделювання та аналіз програмного забезпечення is opening soon.\n\nOpens: понеділок 26 жовтня 2026 09:02 AM\n\nCloses: понеділок 26 жовтня 2026 09:20 AM\n\nGo to quiz", None, None),
+    ("m11", "2026-12-10 10:08", "GitLab <gitlab@mg.gitlab.com>", "mapz-kursova | Failed pipeline for coursework | 674e64a3",
+     "Pipeline #3179027069 has failed!\nProject: mapz-kursova\nBranch: coursework\nCommit: 674e64a3 Update README.md", None, None),
     ("m9", "2026-12-08 07:55", "Monobank <noreply@monobank.ua>", "Виписка за листопад",
      "Ваша виписка за листопад у вкладенні.", ["statement_11_2026.pdf"], None),
 ]
