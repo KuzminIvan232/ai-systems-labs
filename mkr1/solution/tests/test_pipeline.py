@@ -216,6 +216,8 @@ class UnitTest(unittest.TestCase):
         for secret in ("Олег", "Власенко", "Ігошев", "Кирило", "Рафальськ"):
             self.assertNotIn(secret, s)
         self.assertIn("Житомирська Політехніка", s)
+        an2 = Anonymizer(["Надія Кушнір"])
+        self.assertEqual(an2.text("Користувач <ім'я> надіслав повідомлення"), "Користувач <ім'я> надіслав повідомлення")
 
     def test_date_without_basis_dropped(self):
         from dedlainy.extract import validate_item

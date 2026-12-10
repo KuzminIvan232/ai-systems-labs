@@ -59,7 +59,7 @@ class Anonymizer:
                 continue
             # основа слова без закінчення, щоб ловити відмінки: Кузьмін → Кузьмін(а|у|ом...), Іван → Іван(а|ові...)
             stem = re.sub(r"[аяоеєиіїйуюь]$", "", part, flags=re.I) if len(part) > 4 else part
-            self.name_res.append(re.compile(rf"\b{re.escape(stem)}\w{{0,4}}\b", re.I))
+            self.name_res.append(re.compile(rf"\b{re.escape(stem)}\w{{0,4}}\b"))  # з урахуванням регістру: «Наді(я)» ≠ «надіслав»
 
     def sender(self, name: str, addr: str) -> str:
         key = (addr or name).lower()
