@@ -28,9 +28,22 @@ STUDY_WORDS = re.compile(
 )
 
 
+# Службові сповіщення, у яких за визначенням немає нової дії для студента (перевірено на прогоні 1).
+NOISE_SUBJECTS = re.compile(
+    r"^Ви здали роботу|дав(ла)? відгук на результати|^Ласкаво просимо до|Сповіщення системи безпеки|^Security alert",
+    re.I,
+)
+# Мої власні адреси: мої ж відповіді в ланцюжках листів не є завданнями.
+SELF_ADDRS = {a.strip().lower() for a in os.environ.get("DEDLAINY_SELF", "").split(",") if a.strip()}
+
+
 def is_candidate(m: Mail) -> tuple[bool, str]:
     """Дешевий відбір: навчальний домен відправника або навчальні слова в темі/тексті.
     Мета — відсіяти рекламу й сповіщення сервісів, не витрачаючи на них виклики моделі."""
+    if m.sender_addr in SELF_ADDRS or (m.owner and m.sender_addr == m.owner) or {"Sent", "Надіслані"} & set(m.labels):
+        return False, ""
+    if NOISE_SUBJECTS.search(m.subject):
+        return False, ""
     if any(d in m.sender_addr for d in STUDY_DOMAINS):
         return True, "домен"
     if STUDY_WORDS.search(m.subject) or STUDY_WORDS.search(m.body[:3000]) or any(
@@ -64,6 +77,50 @@ def build_user_prompt(m: Mail) -> str:
     )
 
 
+_MONTH_NUM = {
+    "січ": 1, "лют": 2, "берез": 3, "квіт": 4, "трав": 5, "черв": 6, "лип": 7, "серп": 8, "верес": 9,
+    "жовт": 10, "листоп": 11, "груд": 12, "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}
+QUIZ_CLOSE = re.compile(
+    r"(closes|закінчення)\s*:\s*\w+,?\s+(\d{1,2})\s+(\w+)\s+(\d{4}),?\s+(\d{1,2}):(\d{2})\s*(am|pm)?", re.I)
+
+
+def moodle_quiz_close(m: Mail) -> tuple[str, str, str] | None:
+    """Сповіщення Moodle «тест відкривається» має рядок Closes/Закінчення з точним часом.
+    Тут правило надійніше за модель, тому дату й час закриття беремо регулярним виразом."""
+    mt = QUIZ_CLOSE.search(m.body)
+    if not mt:
+        return None
+    mon = next((n for k, n in _MONTH_NUM.items() if mt[3].lower().startswith(k)), None)
+    if mon is None:
+        return None
+    h, mi = int(mt[5]), int(mt[6])
+    if mt[7] and mt[7].lower() == "pm" and h < 12:
+        h += 12
+    try:
+        d = dt.date(int(mt[4]), mon, int(mt[2]))
+    except ValueError:
+        return None
+    return d.isoformat(), f"{h:02d}:{mi:02d}", mt[0].strip()
+
+
+def apply_quiz_rule(res: dict, m: Mail) -> dict:
+    q = moodle_quiz_close(m)
+    if not q:
+        return res
+    due_date, due_time, quote = q
+    tests = [it for it in res["items"] if it["kind"] == "тест"] or res["items"][:1]
+    if not tests:
+        name = re.sub(r"^.*?(AM|PM|\d{2}:\d{2})\s*:\s*", "", m.subject).strip() or "тест"
+        tests = [{"task": f"Пройти {name}", "kind": "тест", "quote": quote}]
+        res["items"].append(tests[0])
+        res["is_study"] = True
+    for it in tests:
+        it.update(kind="тест", due_date=due_date, due_time=due_time, quote=quote, verified=True, rule="moodle_quiz")
+    return res
+
+
 def extract_mail(llm: LLMClient, m: Mail) -> dict:
     data = llm.chat_json(
         [{"role": "system", "content": (PROMPTS / "extract_system.txt").read_text(encoding="utf-8")},
@@ -72,7 +129,8 @@ def extract_mail(llm: LLMClient, m: Mail) -> dict:
     )
     items = [validate_item(dict(it), m) for it in data.get("items") or [] if isinstance(it, dict)]
     items = [it for it in items if it["task"]]
-    return {"is_study": bool(data.get("is_study")), "course": str(data.get("course") or "").strip(), "items": items}
+    res = {"is_study": bool(data.get("is_study")), "course": str(data.get("course") or "").strip(), "items": items}
+    return apply_quiz_rule(res, m)
 
 
 # ---------- перевірки (робить код, а не модель) ----------
@@ -83,6 +141,8 @@ def _norm(s: str) -> str:
 
 def quote_found(quote: str, m: Mail) -> bool:
     """Чи є цитата в листі (з допуском на дрібні розбіжності): захист від вигаданих завдань."""
+    if re.search(r"(пише|написав|написала|wrote)\s*:?\s*$", quote.strip(), re.I):
+        return False  # «сб, 19 вер. … пише:» — службовий рядок цитування, а не зміст листа
     q, text = _norm(quote), _norm(m.subject + " " + m.body + " " + " ".join(m.attachments))
     if len(q) < 4:
         return False
@@ -148,6 +208,7 @@ def _similar(a: str, b: str) -> float:
 
 
 def _numbers(s: str) -> set[str]:
+    s = re.sub(r"\b\d{1,2}:\d{2}\b|\b\d{1,2}[./]\d{1,2}([./]\d{2,4})?\b", " ", s)  # час і дати — не номери завдань
     return set(re.findall(r"\d+", s))
 
 

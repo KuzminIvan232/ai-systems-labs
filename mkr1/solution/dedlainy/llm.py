@@ -24,7 +24,8 @@ class LLMConfig:
     api_key: str = field(default_factory=lambda: os.environ.get("DEDLAINY_LLM_API_KEY", "ollama"))
     timeout: float = 600.0
     max_tokens: int = 2500
-    temperature: float = 0.2
+    temperature: float = 0.0  # детермінованість: однакові листи → однаковий результат
+    seed: int = 42
     # Ціна за 1 млн токенів у доларах (0 для локальної моделі).
     price_in_per_m: float = float(os.environ.get("DEDLAINY_PRICE_IN", "0"))
     price_out_per_m: float = float(os.environ.get("DEDLAINY_PRICE_OUT", "0"))
@@ -87,6 +88,7 @@ class LLMClient:
             "model": self.config.model,
             "messages": messages,
             "temperature": self.config.temperature,
+            "seed": self.config.seed,
             "max_tokens": max_tokens or self.config.max_tokens,
             "stream": False,
         }

@@ -6,13 +6,15 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
 
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 PHONE = re.compile(r"(?<!\d)(\+?38)?[\s(-]*0\d{2}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}(?!\d)")
-URL = re.compile(r"https?://([^/\s]+)[^\s)>\]]*")
+URL = re.compile(r"<?https?://([^/\s>]+)[^\s)>\]]*>?")
+# «користувачем Надія Кушнір», «викладач Олена Петренко» — ім'я людини після ролі (Google Клас, Moodle)
+PERSON_AFTER_ROLE = re.compile(r"\b(користувач\w*|викладач\w*|teacher|by)\s+([А-ЯІЇЄҐA-Z][\w'’-]+\s+[А-ЯІЇЄҐA-Z][\w'’-]+)")
 
 
 NOT_PERSON = re.compile(r"google|moodle|classroom|forms|team|support|noreply|no-reply|notif|ждту|жду|політехн|"
@@ -71,14 +73,22 @@ class Anonymizer:
     def text(self, s: str) -> str:
         if not s:
             return s
-        s = URL.sub(lambda m: f"<посилання {m.group(1)}>", s)
-        s = EMAIL.sub("<пошта>", s)
+        # посилання ховаємо в маркери, щоб заміни імен не зачепили домен, і повертаємо в кінці
+        urls: list[str] = []
+
+        def _url(m):
+            urls.append(m.group(1).lower())
+            return f"\x00{len(urls) - 1}\x00"
+
+        s = URL.sub(_url, s)
+        s = re.sub(r"<?[\w.+-]+@[\w-]+(\.[\w-]+)+>?", "[пошта]", s)
+        s = PERSON_AFTER_ROLE.sub(lambda m: f"{m.group(1)} <ім'я>", s)
         s = PHONE.sub("<телефон>", s)
         for r in self.name_res:
             s = r.sub("<ім'я>", s)
         s = INITIALS.sub("<ім'я>", s)
         s = NAME_PAIR.sub(lambda m: m.group(0) if NOT_NAME.search(m.group(0)) else "<ім'я>", s)
-        return s
+        return re.sub(r"\x00(\d+)\x00", lambda m: f"[посилання {urls[int(m.group(1))]}]", s)
 
     def deep(self, obj):
         if isinstance(obj, str):
@@ -86,8 +96,15 @@ class Anonymizer:
         if isinstance(obj, list):
             return [self.deep(x) for x in obj]
         if isinstance(obj, dict):
-            return {k: (v if k in ("msg_id", "id", "date", "due_date", "due_time", "kind", "verified", "ts")
-                        else self.deep(v)) for k, v in obj.items()}
+            out = {}
+            for k, v in obj.items():
+                if k == "msg_id":  # Message-ID унікально ідентифікує лист — лишаємо тільки хеш
+                    out[k] = hashlib.sha1(str(v).encode()).hexdigest()[:10]
+                elif k in ("id", "date", "due_date", "due_time", "kind", "verified", "ts", "rule", "date_dropped"):
+                    out[k] = v
+                else:
+                    out[k] = self.deep(v)
+            return out
         return obj
 
 

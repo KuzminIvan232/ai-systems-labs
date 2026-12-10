@@ -36,6 +36,7 @@ class Mail:
     body: str
     attachments: list[str] = field(default_factory=list)
     labels: list[str] = field(default_factory=list)
+    owner: str = ""  # адреса власника скриньки (Delivered-To), щоб відрізняти мої власні листи
 
     @property
     def day(self) -> str:
@@ -81,7 +82,7 @@ def html_to_text(s: str) -> str:
 
 # Початок цитати попереднього листа у відповіді (Gmail/Outlook, укр/англ/рус).
 _QUOTE_START = re.compile(
-    r"^(On .{5,200} wrote:|.{5,200} (пише|написав|написала|пишет|написал\(а\)):|-{2,} ?(Original Message|Пересланий лист|Forwarded message|Исходное сообщение) ?-{2,}|From: .+@.+)\s*$",
+    r"^(On .{5,200} wrote:|\d{1,2} \S+ \d{4}, \d{1,2}:\d{2}(:\d{2})?, (Від|From) .{3,200}:|.{5,200} (пише|написав|написала|пишет|написал\(а\)):|-{2,} ?(Original Message|Пересланий лист|Forwarded message|Исходное сообщение) ?-{2,}|From: .+@.+)\s*$",
     re.M,
 )
 
@@ -140,7 +141,8 @@ def parse_message(msg: email.message.Message) -> Mail:
     raw_id = (msg.get("Message-ID") or "").strip()
     msg_id = raw_id or hashlib.sha1(f"{date}|{addr}|{subject}".encode()).hexdigest()
     labels = [l.strip() for l in _decode(msg.get("X-Gmail-Labels")).split(",") if l.strip()]
-    return Mail(msg_id, date, name.strip(), addr.lower().strip(), subject, clean_body(body), attachments, labels)
+    owner = (getaddresses([_decode(msg.get("Delivered-To"))]) or [("", "")])[0][1].lower().strip()
+    return Mail(msg_id, date, name.strip(), addr.lower().strip(), subject, clean_body(body), attachments, labels, owner)
 
 
 # ---------- джерела ----------
