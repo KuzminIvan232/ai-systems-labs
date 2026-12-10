@@ -1,0 +1,12 @@
+msg_id,date,from,subject,task,due_date,was_tracked
+<m1@example.test>,2026-11-23,noreply@learn.ztu.edu.ua,Системи ШІ: нове завдання «Лабораторна 6. RAG»,Здати лабораторну 6 (RAG) у Moodle,2026-12-12,1
+<m2@example.test>,2026-11-25,o.petrenko@ztu.edu.ua,Бази даних — курсова,Надіслати чернетку курсової (ER-діаграма + опис),2026-12-04,1
+<m2@example.test>,2026-11-25,o.petrenko@ztu.edu.ua,Бази даних — курсова,Захист курсової з баз даних,2026-12-18,0
+<m3@example.test>,2026-11-26,news@rozetka.com.ua,Чорна п'ятниця: знижки до -70%,,,
+<m4@example.test>,2026-11-30,dekanat.fikt@ztu.edu.ua,Анкетування «Викладач очима студентів»,Пройти анкетування якості викладання,2026-12-05,0
+<m5@example.test>,2026-12-01,o.petrenko@ztu.edu.ua,Re: Бази даних — курсова,Захист курсової з баз даних (перенесено),2026-12-22,0
+<m6@example.test>,2026-12-02,no-reply@classroom.google.com,Нове завдання: Англійська мова — Essay «My future profession»,Написати essay «My future profession» (250–300 слів),2026-12-09,1
+<m7@example.test>,2026-12-04,noreply@learn.ztu.edu.ua,Оцінки: Системи ШІ,,,
+<m8@example.test>,2026-12-07,a.koval@ztu.edu.ua,Англійська: тест у четвер,Тест з лексики (units 7–8) на парі,2026-12-10,0
+<m8@example.test>,2026-12-07,a.koval@ztu.edu.ua,Англійська: тест у четвер,Принести роздрукований essay,2026-12-10,0
+<m9@example.test>,2026-12-08,noreply@monobank.ua,Виписка за листопад,,,

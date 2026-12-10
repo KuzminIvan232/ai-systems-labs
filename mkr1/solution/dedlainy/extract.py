@@ -1,0 +1,158 @@
+"""Крок 2–3: відбір навчальних листів, витяг завдань моделлю, перевірка й злиття між листами."""
+from __future__ import annotations
+
+import datetime as dt
+import difflib
+import hashlib
+import os
+import re
+from pathlib import Path
+
+from .llm import LLMClient
+from .mail import Mail
+
+PROMPTS = Path(__file__).parent / "prompts"
+WEEKDAYS = ["понеділок", "вівторок", "середа", "четвер", "пʼятниця", "субота", "неділя"]
+KINDS = ["здача", "тест", "захист", "подія", "реєстрація", "інше"]
+
+# ---------- попередній фільтр без LLM ----------
+# Домени, з яких приходить навчальна пошта. Доповнюється змінною DEDLAINY_STUDY_DOMAINS (через кому).
+STUDY_DOMAINS = ["ztu.edu.ua", "classroom.google.com", "moodle", "docs.google.com", "forms.gle"] + [
+    d.strip().lower() for d in os.environ.get("DEDLAINY_STUDY_DOMAINS", "").split(",") if d.strip()
+]
+STUDY_WORDS = re.compile(
+    r"лаб|практичн|здат|здач|дедлайн|deadline|due|assignment|завдан|контрольн|мкр|модул|екзамен|іспит|залік|"
+    r"захист|пар[аиу]\b|розклад|курсов|реферат|тест|опитуванн|анкет|семестр|сесі|деканат|кафедр|викладач|"
+    r"оцінк|moodle|мудл|classroom",
+    re.I,
+)
+
+
+def is_candidate(m: Mail) -> tuple[bool, str]:
+    """Дешевий відбір: навчальний домен відправника або навчальні слова в темі/тексті.
+    Мета — відсіяти рекламу й сповіщення сервісів, не витрачаючи на них виклики моделі."""
+    if any(d in m.sender_addr for d in STUDY_DOMAINS):
+        return True, "домен"
+    if STUDY_WORDS.search(m.subject) or STUDY_WORDS.search(m.body[:3000]) or any(
+            STUDY_WORDS.search(a) for a in m.attachments):
+        return True, "ключові слова"
+    return False, ""
+
+
+# ---------- LLM ----------
+def _obj(props: dict) -> dict:
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+_S = {"type": "string"}
+SCHEMA = _obj({
+    "is_study": {"type": "boolean"},
+    "course": _S,
+    "items": {"type": "array", "items": _obj({
+        "task": _S, "kind": {"type": "string", "enum": KINDS}, "due_date": _S, "due_time": _S, "quote": _S,
+    })},
+})
+
+
+def build_user_prompt(m: Mail) -> str:
+    att = f"Вкладення: {', '.join(m.attachments)}\n" if m.attachments else ""
+    return (
+        f"Дата листа: {m.day} ({WEEKDAYS[m.date.weekday()]}), {m.date:%H:%M}\n"
+        f"Від: {m.sender_name} <{m.sender_addr}>\n"
+        f"Тема: {m.subject}\n{att}\n"
+        f"Текст листа:\n{m.body}"
+    )
+
+
+def extract_mail(llm: LLMClient, m: Mail) -> dict:
+    data = llm.chat_json(
+        [{"role": "system", "content": (PROMPTS / "extract_system.txt").read_text(encoding="utf-8")},
+         {"role": "user", "content": build_user_prompt(m)}],
+        SCHEMA,
+    )
+    items = [validate_item(dict(it), m) for it in data.get("items") or [] if isinstance(it, dict)]
+    items = [it for it in items if it["task"]]
+    return {"is_study": bool(data.get("is_study")), "course": str(data.get("course") or "").strip(), "items": items}
+
+
+# ---------- перевірки (робить код, а не модель) ----------
+def _norm(s: str) -> str:
+    s = s.lower().replace("’", "'").replace("ʼ", "'")
+    return re.sub(r"\s+", " ", re.sub(r"[^\w' ]+", " ", s)).strip()
+
+
+def quote_found(quote: str, m: Mail) -> bool:
+    """Чи є цитата в листі (з допуском на дрібні розбіжності): захист від вигаданих завдань."""
+    q, text = _norm(quote), _norm(m.subject + " " + m.body + " " + " ".join(m.attachments))
+    if len(q) < 4:
+        return False
+    if q in text:
+        return True
+    # Шукаємо найсхожіше вікно слів тієї ж довжини (модель могла змінити відмінок чи розділовий знак).
+    qw, tw = q.split(), text.split()
+    n = len(qw)
+    best = 0.0
+    for i in range(max(1, len(tw) - n + 1)):
+        window = " ".join(tw[i:i + n])
+        sm = difflib.SequenceMatcher(None, window, q)
+        if sm.real_quick_ratio() < 0.85 or sm.quick_ratio() < 0.85:
+            continue
+        best = max(best, sm.ratio())
+        if best >= 0.85:
+            return True
+    return False
+
+
+def validate_item(it: dict, m: Mail) -> dict:
+    it["task"] = str(it.get("task", "")).strip()
+    it["kind"] = it.get("kind") if it.get("kind") in KINDS else "інше"
+    d0 = m.date.date()
+    try:
+        d = dt.date.fromisoformat(str(it.get("due_date", "")).strip())
+        # Строк не може бути раніше дати листа (з допуском на добу) і далі ніж за рік.
+        it["due_date"] = d.isoformat() if d0 - dt.timedelta(days=1) <= d <= d0 + dt.timedelta(days=366) else ""
+    except ValueError:
+        it["due_date"] = ""
+    t = str(it.get("due_time", "")).strip()
+    it["due_time"] = t if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) else ""
+    it["quote"] = str(it.get("quote", "")).strip()
+    it["verified"] = quote_found(it["quote"], m)
+    return it
+
+
+# ---------- злиття між листами ----------
+def _similar(a: str, b: str) -> float:
+    a, b = _norm(a), _norm(b)
+    seq = difflib.SequenceMatcher(None, a, b).ratio()
+    wa, wb = set(a.split()), set(b.split())
+    return max(seq, len(wa & wb) / len(wa | wb) if wa | wb else 0)
+
+
+def merge_items(per_mail: list[tuple[dict, dict]]) -> list[dict]:
+    """Нагадування й повтори зливаються в одне завдання; якщо в пізнішому листі інша дата — строк перенесено.
+
+    per_mail: пари (метадані листа {msg_id, date, subject}, результат extract_mail)."""
+    deadlines: list[dict] = []
+    for m, res in sorted(per_mail, key=lambda x: x[0]["date"]):
+        day = m["date"][:10]
+        for it in res["items"]:
+            src = {"msg_id": m["msg_id"], "date": day, "subject": m["subject"]}
+            same = next((d for d in deadlines
+                         if _similar(d["task"], it["task"]) >= 0.6
+                         and (not d["course"] or not res["course"] or _similar(d["course"], res["course"]) >= 0.5)), None)
+            if same is None:
+                deadlines.append({
+                    "id": hashlib.sha1(f"{m['msg_id']}|{it['task']}".encode()).hexdigest()[:10],
+                    "task": it["task"], "course": res["course"], "kind": it["kind"],
+                    "due_date": it["due_date"], "due_time": it["due_time"], "verified": it["verified"],
+                    "quote": it["quote"], "sources": [src], "history": [],
+                })
+                continue
+            same["sources"].append(src)
+            same["verified"] = same["verified"] or it["verified"]
+            if it["due_date"] and it["due_date"] != same["due_date"]:
+                if same["due_date"]:
+                    same["history"].append({"from": same["due_date"], "to": it["due_date"], "date": day})
+                same["due_date"], same["due_time"] = it["due_date"], it["due_time"] or same["due_time"]
+                same["quote"] = it["quote"] or same["quote"]
+    return deadlines

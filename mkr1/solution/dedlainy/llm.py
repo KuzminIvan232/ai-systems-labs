@@ -19,15 +19,15 @@ class LLMError(RuntimeError):
 
 @dataclass
 class LLMConfig:
-    base_url: str = field(default_factory=lambda: os.environ.get("KONSPEKT_LLM_BASE_URL", "http://localhost:11434/v1"))
-    model: str = field(default_factory=lambda: os.environ.get("KONSPEKT_LLM_MODEL", "konspekt"))
-    api_key: str = field(default_factory=lambda: os.environ.get("KONSPEKT_LLM_API_KEY", "ollama"))
+    base_url: str = field(default_factory=lambda: os.environ.get("DEDLAINY_LLM_BASE_URL", "http://localhost:11434/v1"))
+    model: str = field(default_factory=lambda: os.environ.get("DEDLAINY_LLM_MODEL", "dedlainy"))
+    api_key: str = field(default_factory=lambda: os.environ.get("DEDLAINY_LLM_API_KEY", "ollama"))
     timeout: float = 600.0
     max_tokens: int = 2500
     temperature: float = 0.2
     # Ціна за 1 млн токенів у доларах (0 для локальної моделі).
-    price_in_per_m: float = float(os.environ.get("KONSPEKT_PRICE_IN", "0"))
-    price_out_per_m: float = float(os.environ.get("KONSPEKT_PRICE_OUT", "0"))
+    price_in_per_m: float = float(os.environ.get("DEDLAINY_PRICE_IN", "0"))
+    price_out_per_m: float = float(os.environ.get("DEDLAINY_PRICE_OUT", "0"))
 
 
 @dataclass
@@ -71,7 +71,7 @@ class LLMClient:
             if e.code == 404 and "model" in body.lower():
                 raise LLMError(
                     f"Модель «{self.config.model}» не знайдена на сервері. "
-                    "Для Ollama створіть її: ollama create konspekt -f Modelfile"
+                    "Для Ollama створіть її: ollama create dedlainy -f Modelfile"
                 ) from e
             raise LLMError(f"Сервер моделі повернув HTTP {e.code}: {body}") from e
         except urllib.error.URLError as e:
