@@ -1,111 +1,138 @@
-# konspekt: конспект пари з аудіозапису
+# dedlainy: навчальні дедлайни з пошти
 
 МКР 1, «Системи штучного інтелекту». Виконав: **Кузьмін Іван Андрійович**, група **ВТ-23-2**.
 
-Записуєте пару на телефон або ноутбук → одна команда → отримуєте:
+Інструмент читає студентську пошту (листи викладачів, Moodle, Google Classroom, деканату), за допомогою локальної LLM знаходить у листах усе, що треба зробити, і зі строками, і без них, а тоді видає:
 
-- `konspekt.md`: структурований конспект (головне за пару, план з таймкодами, терміни, формули, приклади, питання для самоперевірки, місця з поганим розпізнаванням);
-- `deadlines.ics`: усі оголошені завдання з датами для імпорту в календар (з нагадуванням за добу);
-- `transcript.txt` / `transcript.json`: повна розшифровка;
+- `digest.md`: дайджест «найближчі 7 днів / пізніше / без дати / минулі» з посиланням на лист-джерело;
+- `deadlines.ics`: календар з нагадуванням за добу. Повторний імпорт оновлює події, тому перенесений строк змінюється, а не дублюється;
+- `deadlines.json`, `state.json`: усі завдання й уже оброблені листи. Наступний запуск бере лише нові листи;
 - рядок у журналі `runs.jsonl` (час, токени, вартість) для звіту «до / після».
 
-Усе працює **локально**: Whisper розпізнає мовлення, Qwen3-4B через Ollama пише конспект. Записи пар нікуди не відправляються.
+Модель Qwen3-4B працює локально через Ollama, тож листи нікуди не відправляються.
 
 ```
-аудіо ──► Whisper large-v3-turbo ──► сегменти з таймкодами ──► фрагменти по ~1100 слів
-         (mlx / faster-whisper,       + позначки низької        │
-          підказка-глосарій)          впевненості               ▼
-                                                     Qwen3-4B: JSON по кожному фрагменту
-                                                     (терміни, завдання, таймкоди)
-                                                                │
-                                         злиття в Python (дедуплікація, перевірка дат і таймкодів)
-                                                                │
-                                                     Qwen3-4B: тема, «головне», питання
-                                                                ▼
-                                          konspekt.md + deadlines.ics + runs.jsonl
+ пошта ──► читання (.mbox Takeout / .eml / IMAP лише читання) ──► чистий текст
+           (HTML → текст, відрізання процитованих відповідей, обрізання до 6000 символів)
+                     │
+           фільтр без LLM: навчальний домен або навчальні слова? ── ні ──► пропустити (реклама, банки, сервіси)
+                     │ так
+           Qwen3-4B, JSON-схема: {is_study, course, items: [task, kind, due_date, due_time, quote]}
+                     │
+           перевірки в коді: цитата справді є в листі? дата не раніше листа? формат часу?
+                     │
+           злиття між листами: нагадування → одне завдання; нова дата → «строк перенесено»
+                     ▼
+             digest.md  +  deadlines.ics  +  runs.jsonl
 ```
 
 ## Встановлення
 
-Перевірено на MacBook Air M4 16 GB (macOS). На Windows/Linux працює так само, але Whisper рахує на CPU (`faster-whisper`), тому повільніше.
+Перевірено на MacBook Air M4 16 GB. Потрібні Python 3.9+ (підходить системний python3 macOS) і Ollama, сторонніх Python-бібліотек немає.
 
-1. Python 3.10+ і ffmpeg (потрібен mlx-whisper для декодування аудіо):
-   ```bash
-   brew install python@3.12 ffmpeg ollama
-   ```
-2. Віртуальне середовище й залежності (з теки `mkr1/solution`):
-   ```bash
-   python3.12 -m venv .venv && source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
-3. Модель для конспектів (та сама Qwen3-4B, що в лабораторній 4, але з контекстом 10K):
-   ```bash
-   brew services start ollama            # або: ollama serve
-   ollama pull qwen3:4b-instruct-2507-q4_K_M
-   ollama create konspekt -f Modelfile
-   ```
-   Модель Whisper (~1.6 GB) завантажиться з Hugging Face сама під час першого запуску.
+```bash
+brew install python@3.12 ollama
+brew services start ollama                      # або: ollama serve
+ollama pull qwen3:4b-instruct-2507-q4_K_M       # ~2.5 GB, та сама модель, що в лабораторній 4
+cd mkr1/solution
+ollama create dedlainy -f Modelfile
+```
+
+Перевірка на синтетичній скриньці (11 вигаданих листів, без справжньої пошти):
+
+```bash
+python3 -m dedlainy --out /tmp/dedlainy-demo run examples/sample.mbox
+cat /tmp/dedlainy-demo/digest.md
+```
+
+## Звідки взяти листи
+
+| Спосіб | Як | Коли зручно |
+|---|---|---|
+| **Google Takeout** (.mbox) | [takeout.google.com](https://takeout.google.com) → «Скасувати вибір» → лише «Пошта» → за бажанням вибрати мітки → експорт → розпакувати `.mbox` | перший прогін за весь семестр |
+| **IMAP** | у Gmail має бути ввімкнена двоетапна перевірка, тоді створіть [пароль застосунку](https://myaccount.google.com/apppasswords) і задайте змінні нижче. Скринька відкривається лише для читання, листи не позначаються прочитаними | щоденні запуски |
+| **.eml** | у Gmail відкрити лист → ⋮ → «Завантажити повідомлення»; скласти файли в теку | якщо Takeout і IMAP закриті адміністратором |
+
+```bash
+export DEDLAINY_IMAP_USER="ваш@student.ztu.edu.ua"
+export DEDLAINY_IMAP_PASSWORD="пароль застосунку з 16 літер"
+python3 -m dedlainy run imap --since 2026-09-01           # або imap:"[Gmail]/All Mail"
+```
 
 ## Використання
 
 ```bash
-# конспект пари
-python -m konspekt process ~/Downloads/lecture.m4a --course "Системи ШІ" --date 2026-12-08 \
-    --glossary examples/glossary_ai.txt
-
-# швидка перевірка без аудіо: готові субтитри (.vtt/.srt/.txt, наприклад з Google Meet)
-python -m konspekt process examples/sample_lecture.vtt --course "Системи ШІ" --date 2026-12-08
+python3 -m dedlainy run ~/Downloads/Takeout/Mail/Inbox.mbox --since 2026-09-01   # перший прогін за семестр
+python3 -m dedlainy run imap --since 2026-12-01                                 # далі: лише нові листи
+open ~/dedlainy/digest.md ~/dedlainy/deadlines.ics                              # дайджест і імпорт у календар
 ```
 
-Результат лежить у `~/konspekty/<дата>_<дисципліна>/`. Відкрийте `konspekt.md`, перевірте, виправте, двічі клацніть `deadlines.ics`, щоб додати дедлайни в календар.
-
-Журнал для звіту:
+Журнал для звіту «до / після»:
 
 ```bash
-python -m konspekt log-manual --course "Мат. аналіз" --audio-min 80 --minutes 70   # як було без AI
-python -m konspekt log-review last --minutes 9 --fixes 2 --missed-tasks 0           # скільки пішло на перевірку
-python -m konspekt stats                                                            # таблиця «до / після»
+python3 -m dedlainy log-manual --mails 85 --minutes 35 --period "1–7 грудня"   # як я розбирав пошту без AI (засікти таймер)
+python3 -m dedlainy log-review last --minutes 4 --wrong 1 --missed 0           # скільки пішло на перевірку дайджесту
+python3 -m dedlainy stats                                                      # таблиця «до / після»
 ```
 
-Оцінка якості на розмічених вручну прикладах:
+Оцінка якості на розмічених вручну листах:
 
 ```bash
-# WER: ручна розшифровка 2–3 хв запису (перший рядок файлу: "#range 600 780" — секунди уривка)
-python -m konspekt eval --hyp ~/konspekty/<папка>/transcript.json --ref my_ref.txt
-# терміни й дедлайни проти еталону (формат як examples/sample_gold.json)
-python -m konspekt eval --notes ~/konspekty/<папка>/notes.json --gold my_gold.json
+python3 -m dedlainy gold-template gold.csv --since 2026-11-01   # CSV з усіма листами за період, без підказок моделі
+# заповнити task / due_date (по рядку на завдання, порожній task = завдань немає)
+# і was_tracked: 1 — я тоді сам вчасно це зафіксував, 0 — пропустив або дізнався пізно
+python3 -m dedlainy eval --gold gold.csv                        # precision / recall / точність дат / «до» vs «після»
 ```
+
+Докази для публічного репозиторію, без адрес, телефонів, посилань та імен:
+
+```bash
+python3 -m dedlainy anonymize --to ../evidence --names my_names.txt   # формат як examples/names.example.txt
+```
+
+Перед комітом обов'язково перегляньте файли очима: автоматична анонімізація ловить не все, наприклад імена, яких немає у відправниках і в списку.
 
 ### Налаштування
 
-| Змінна середовища / прапорець | За замовчуванням | Що це |
+| Змінна / прапорець | За замовчуванням | Що це |
 |---|---|---|
-| `KONSPEKT_LLM_BASE_URL` / `--base-url` | `http://localhost:11434/v1` | будь-який OpenAI-сумісний сервер (Ollama, LM Studio, llama.cpp, хмарний API) |
-| `KONSPEKT_LLM_MODEL` / `--model` | `konspekt` | назва моделі |
-| `KONSPEKT_LLM_API_KEY` | `ollama` | ключ для хмарного API |
-| `KONSPEKT_PRICE_IN`, `KONSPEKT_PRICE_OUT` | `0` | ціна $ за 1 млн вхідних/вихідних токенів (для хмарного API) |
-| `KONSPEKT_POWER_W`, `KONSPEKT_TARIFF_UAH` | `20`, `4.32` | споживання ноутбука під навантаженням і тариф, для собівартості локального прогону |
-| `--asr`, `--asr-model` | `mlx` на Apple Silicon, інакше `faster-whisper`; `large-v3-turbo` | розпізнавання |
-| `KONSPEKT_LOG` / `--log` | `~/konspekty/runs.jsonl` | журнал запусків |
+| `DEDLAINY_LLM_BASE_URL` / `--base-url` | `http://localhost:11434/v1` | будь-який OpenAI-сумісний сервер (Ollama, LM Studio, llama.cpp, хмарний API) |
+| `DEDLAINY_LLM_MODEL` / `--model` | `dedlainy` | назва моделі |
+| `DEDLAINY_LLM_API_KEY` | `ollama` | ключ для хмарного API |
+| `DEDLAINY_PRICE_IN`, `DEDLAINY_PRICE_OUT` | `0` | ціна $ за 1 млн вхідних/вихідних токенів (для хмарного API) |
+| `DEDLAINY_POWER_W`, `DEDLAINY_TARIFF_UAH` | `20`, `4.32` | споживання ноутбука й тариф, для собівартості локального прогону |
+| `DEDLAINY_STUDY_DOMAINS` | — | додаткові «навчальні» домени для фільтра, через кому |
+| `DEDLAINY_OUT` / `--out` | `~/dedlainy` | тека зі станом, дайджестом, календарем і журналом |
+| `--no-prefilter` | вимкнено | віддавати в модель усі листи (повільніше, але без втрат через фільтр) |
+| `--include-unverified` | вимкнено | класти в календар і завдання, цитату яких не знайдено в листі |
 
 ## Тести
 
 ```bash
-python -m unittest discover -s tests -v
+python3 -m unittest discover -s tests -v
 ```
 
-9 тестів проганяють увесь конвеєр на `examples/sample_lecture.vtt` з підставним OpenAI-сумісним сервером (без моделі й мережі): розбір субтитрів, розбиття на фрагменти без втрати тексту, злиття дублів, відкидання неможливих дат і таймкодів, повтор при зламаному JSON, зрозуміле повідомлення, коли сервер не запущено, .ics, WER, оцінка.
+13 тестів проганяють увесь конвеєр на `examples/sample.mbox` з підставним OpenAI-сумісним сервером, без моделі й мережі. Вони перевіряють:
+- фільтр (реклама, банк і GitLab до моделі не потрапляють);
+- злиття листа й відповіді з перенесенням строку;
+- позначку вигаданого завдання, якого немає в листі, і те, що воно не йде в календар;
+- очищення неможливої дати;
+- інкрементальний повторний прогін;
+- оцінку проти розмітки, журнал «до / після» й анонімізацію;
+- розбір HTML-листів і відрізання цитат;
+- зрозумілі помилки, коли сервер не запущено або IMAP без пароля.
 
 ## Файли
 
 | Файл | Що робить |
 |---|---|
-| `konspekt/transcribe.py` | Whisper (mlx / faster-whisper) або імпорт .vtt/.srt/.txt; позначає сегменти з низькою впевненістю |
-| `konspekt/notes.py` | розбиття на фрагменти, промпт і JSON-схема для кожного фрагмента, злиття, огляд, markdown |
-| `konspekt/prompts/` | системні промпти |
-| `konspekt/llm.py` | клієнт OpenAI-сумісного API: structured output, повтор, облік токенів і часу, зрозумілі помилки |
-| `konspekt/calendar_ics.py` | дедлайни → `.ics` |
-| `konspekt/runlog.py`, `konspekt/stats.py` | журнал запусків і таблиця «до / після» |
-| `konspekt/evaluate.py` | WER, покриття термінів, precision/recall завдань і точність дат |
-| `examples/` | синтетичний приклад розшифровки, еталон до нього, глосарій курсу |
-| `Modelfile` | модель `konspekt` для Ollama |
+| `dedlainy/mail.py` | читання .mbox / .eml / IMAP, HTML → текст, відрізання цитат |
+| `dedlainy/extract.py` | фільтр без LLM, промпт і JSON-схема, перевірка цитат і дат, злиття між листами |
+| `dedlainy/prompts/extract_system.txt` | системний промпт |
+| `dedlainy/llm.py` | клієнт OpenAI-сумісного API: structured output, повтор при зламаному JSON, облік токенів і часу, зрозумілі помилки |
+| `dedlainy/digest.py`, `dedlainy/calendar_ics.py` | дайджест і календар |
+| `dedlainy/runlog.py`, `dedlainy/stats.py` | журнал запусків і таблиця «до / після» |
+| `dedlainy/evaluate.py` | шаблон розмітки, precision / recall, точність дат, частка вчасно зафіксованих вручну |
+| `dedlainy/anonymize.py` | анонімізовані докази для `evidence/` |
+| `examples/` | синтетична скринька (`tools/make_sample_mbox.py`), розмітка до неї, приклад списку імен |
+| `Modelfile` | модель `dedlainy` для Ollama |

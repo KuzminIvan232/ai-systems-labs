@@ -1,9 +1,9 @@
 """Журнал запусків (runs.jsonl): докази реального використання й дані для таблиці «до / після».
 
 Типи записів:
-  ai      — автоматичний конспект (пише команда process);
-  review  — скільки хвилин пішло на перевірку й правки AI-конспекту (команда log-review);
-  manual  — конспект вручну без AI, базова лінія «до» (команда log-manual).
+  ai      — автоматичний прогін по пошті (команда run);
+  review  — скільки хвилин пішло на перевірку дайджесту (команда log-review);
+  manual  — розбір пошти вручну без AI, базова лінія «до» (команда log-manual).
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import os
 import uuid
 from pathlib import Path
 
-DEFAULT_LOG = Path(os.environ.get("KONSPEKT_LOG", Path.home() / "konspekty" / "runs.jsonl"))
+DEFAULT_LOG = Path(os.environ.get("DEDLAINY_LOG", Path.home() / "dedlainy" / "runs.jsonl"))
 
 
 def now() -> str:

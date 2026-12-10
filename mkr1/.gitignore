@@ -1,9 +1,11 @@
-# Аудіозаписи пар і повні розшифровки не публікуються
-*.m4a
-*.mp3
-*.wav
-*.ogg
-*.opus
-transcript.json
-transcript.txt
+# Справжня пошта й особисті дані не публікуються
+*.mbox
+!solution/examples/sample.mbox
+*.eml
+state.json
+gold*.csv
+!solution/examples/sample_gold.csv
+my_names.txt
+names.txt
 solution/.venv/
+__pycache__/

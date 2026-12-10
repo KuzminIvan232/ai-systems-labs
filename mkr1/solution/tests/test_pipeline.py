@@ -1,9 +1,10 @@
-"""Тести конвеєра без справжньої моделі: підставний OpenAI-сумісний сервер на localhost.
+"""Тести без справжньої моделі: підставний OpenAI-сумісний сервер на localhost і синтетична скринька.
 
 Запуск з теки solution:  python -m unittest discover -s tests -v
 """
+import email
 import json
-import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -14,50 +15,60 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from konspekt import cli, runlog  # noqa: E402
-from konspekt.calendar_ics import build_ics  # noqa: E402
-from konspekt.evaluate import eval_notes, wer  # noqa: E402
-from konspekt.llm import LLMClient, LLMConfig, LLMError, parse_json  # noqa: E402
-from konspekt.notes import make_chunks, validate_due  # noqa: E402
-from konspekt.transcribe import load_subtitles  # noqa: E402
+from dedlainy import cli, runlog  # noqa: E402
+from dedlainy.anonymize import Anonymizer  # noqa: E402
+from dedlainy.extract import is_candidate, quote_found  # noqa: E402
+from dedlainy.llm import LLMClient, LLMConfig  # noqa: E402
+from dedlainy.mail import clean_body, html_to_text, load_mails, parse_message  # noqa: E402
 
-EX = ROOT / "examples"
+MBOX = ROOT / "examples" / "sample.mbox"
+GOLD = ROOT / "examples" / "sample_gold.csv"
 
-MAP_ANSWER = {
-    "title": "Вступ до RAG",
-    "key_points": [{"text": "RAG додає до промпту знайдені фрагменти документів.", "t": "00:00:20"}],
-    "terms": [{"term": "RAG", "definition": "генерація з доповненням через пошук", "t": "00:00:00"},
-              {"term": "BM25", "definition": "лексичний пошук за збігами слів", "t": "00:01:05"}],
-    "formulas": [{"text": "cos(a,b) = a·b / (|a||b|)", "explanation": "косинусна подібність", "t": "00:00:50"}],
-    "examples": [],
-    "tasks": [{"task": "Здати шосту лабораторну з RAG", "due_text": "до суботи, дванадцятого грудня",
-               "due_date": "2026-12-12", "t": "00:00:07"},
-              {"task": "Підготуватися до опитування з ембедингів", "due_text": "на наступній парі, у вівторок",
-               "due_date": "2026-12-15", "t": "99:00:00"},
-              {"task": "Здати шосту лабораторну з RAG.", "due_text": "", "due_date": "2025-01-01", "t": "00:00:07"}],
+
+def item(task, date, quote, kind="здача", time=""):
+    return {"task": task, "kind": kind, "due_date": date, "due_time": time, "quote": quote}
+
+
+# Відповіді «моделі» за ключовим словом у темі листа.
+ANSWERS = {
+    "Лабораторна 6": {"is_study": True, "course": "Системи ШІ", "items": [
+        item("Здати лабораторну 6 (RAG) у Moodle", "2026-12-12", "Кінцевий термін: субота, 12 грудня 2026, 23:59", time="23:59")]},
+    "Re: Бази даних": {"is_study": True, "course": "Бази даних", "items": [
+        item("Захист курсової з баз даних", "2026-12-22", "захист курсових переноситься на 22 грудня", "захист")]},
+    "Бази даних": {"is_study": True, "course": "Бази даних", "items": [
+        item("Надіслати чернетку курсової", "2026-12-04", "треба надіслати мені до наступної п'ятниці"),
+        item("Захист курсової з баз даних", "2026-12-18", "Захист курсових буде 18 грудня о 10:00", "захист", "10:00")]},
+    "Анкетування": {"is_study": True, "course": "Деканат", "items": [
+        item("Пройти анкетування якості викладання", "2026-12-05", "до 5 грудня пройти анонімне анкетування", "інше")]},
+    "Essay": {"is_study": True, "course": "Англійська мова", "items": [
+        item("Написати essay «My future profession»", "2026-12-09", "Термін: 9 груд."),
+        # вигадане завдання: цитати в листі немає → має бути позначене ⚠ і не потрапити в календар
+        item("Здати презентацію на тему essay", "2026-12-11", "презентацію здати до 11 грудня")]},
+    "Тест до лабораторної": {"is_study": True, "course": "МАПЗ", "items": [
+        item("Пройти тест до лабораторної роботи №2", "2026-10-26", "Closes: понеділок 26 жовтня 2026 09:20 AM", "тест", "09:20")]},
+    "Оцінки": {"is_study": True, "course": "Системи ШІ", "items": []},
+    "тест у четвер": {"is_study": True, "course": "Англійська мова", "items": [
+        item("Тест з лексики units 7–8", "2026-12-10", "we'll have a vocabulary test on units 7–8", "тест"),
+        # неможлива дата (раніше листа) → має бути очищена
+        item("Принести роздрукований essay", "2026-11-01", "Please also bring your essays printed")]},
 }
-OVERVIEW_ANSWER = {"topic": "RAG: пошук + генерація", "summary": ["RAG поєднує пошук і LLM."],
-                   "questions": ["Що таке MRR?"]}
 
 
 class FakeLLM(BaseHTTPRequestHandler):
-    mode = "ok"
-    calls = 0
+    calls = []
 
     def log_message(self, *a):
         pass
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        FakeLLM.calls += 1
-        system = body["messages"][0]["content"]
-        ans = OVERVIEW_ANSWER if "оформити конспект" in system else MAP_ANSWER
-        content = json.dumps(ans, ensure_ascii=False)
-        if FakeLLM.mode == "bad_once" and len(body["messages"]) == 2:
-            content = "Ось конспект: {не json"
-        resp = {"choices": [{"message": {"content": content}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 1000, "completion_tokens": 300}}
-        data = json.dumps(resp).encode()
+        user = body["messages"][1]["content"]
+        subject = next(l for l in user.splitlines() if l.startswith("Тема:"))
+        FakeLLM.calls.append(subject)
+        ans = next((v for k, v in ANSWERS.items() if k in subject), {"is_study": False, "course": "", "items": []})
+        data = json.dumps({"choices": [{"message": {"content": json.dumps(ans, ensure_ascii=False)},
+                                        "finish_reason": "stop"}],
+                           "usage": {"prompt_tokens": 700, "completion_tokens": 120}}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -77,93 +88,162 @@ class PipelineTest(unittest.TestCase):
         cls.server.shutdown()
 
     def setUp(self):
-        FakeLLM.mode, FakeLLM.calls = "ok", 0
-        self.tmp = tempfile.TemporaryDirectory()
-        self.tmpdir = Path(self.tmp.name)
+        FakeLLM.calls = []
+        self.tmp = Path(tempfile.mkdtemp())
+        self.log = self.tmp / "runs.jsonl"
+        self.base = ["--log", str(self.log), "--out", str(self.tmp / "out")]
 
     def tearDown(self):
-        self.tmp.cleanup()
+        shutil.rmtree(self.tmp)
 
-    def test_subtitles_and_chunks(self):
-        tr = load_subtitles(EX / "sample_lecture.vtt")
-        self.assertEqual(len(tr.segments), 18)
-        self.assertGreater(tr.duration_sec, 120)
-        chunks = make_chunks(tr.segments, chunk_words=120)
-        self.assertGreater(len(chunks), 1)
-        self.assertTrue(all(c.lines[0].startswith("[00:") for c in chunks))
-        # жоден текст не загубився
-        joined = " ".join(" ".join(l.split("] ", 1)[1] for l in c.lines) for c in chunks)
-        self.assertEqual(joined.split(), tr.text.split())
+    def run_cli(self, *args):
+        cli.main(self.base + list(args))
 
-    def test_process_end_to_end(self):
-        log = self.tmpdir / "runs.jsonl"
-        cli.main(["--log", str(log), "process", str(EX / "sample_lecture.vtt"), "--course", "Системи ШІ",
-                  "--date", "2026-12-08", "--out", str(self.tmpdir), "--base-url", self.url, "--model", "fake"])
-        out = next(self.tmpdir.glob("2026-12-08_*"))
-        md = (out / "konspekt.md").read_text(encoding="utf-8")
-        self.assertIn("RAG: пошук + генерація", md)
-        self.assertIn("## Завдання й дедлайни", md)
-        notes = json.loads((out / "notes.json").read_text(encoding="utf-8"))
-        # дубль завдання злитий, дата 2025 відкинута, таймкод поза фрагментом виправлено
-        self.assertEqual(len(notes["tasks"]), 2)
-        self.assertNotIn("99:00:00", md)
+    def test_full_run(self):
+        self.run_cli("run", str(MBOX), "--base-url", self.url, "--model", "fake")
+        out = self.tmp / "out"
+        # реклама Rozetka, виписка банку й сповіщення GitLab відсіяні фільтром без виклику моделі
+        self.assertEqual(len(FakeLLM.calls), 8)
+        self.assertFalse(any(w in c for c in FakeLLM.calls for w in ("Rozetka", "Виписка", "pipeline")))
+        deadlines = json.loads((out / "deadlines.json").read_text(encoding="utf-8"))
+        defense = [d for d in deadlines if "Захист" in d["task"]]
+        self.assertEqual(len(defense), 1, "захист з двох листів має злитися")
+        self.assertEqual(defense[0]["due_date"], "2026-12-22")
+        self.assertEqual(defense[0]["history"][0]["from"], "2026-12-18")
+        fake = next(d for d in deadlines if "презентацію" in d["task"])
+        self.assertFalse(fake["verified"])
+        printed = next(d for d in deadlines if "роздрукований" in d["task"])
+        self.assertEqual(printed["due_date"], "")
         ics = (out / "deadlines.ics").read_text(encoding="utf-8")
-        self.assertIn("DTSTART;VALUE=DATE:20261212", ics)
-        rec = runlog.read(log)[-1]
-        self.assertEqual(rec["kind"], "ai")
-        self.assertEqual(rec["llm_calls"], FakeLLM.calls)
-        self.assertEqual(rec["prompt_tokens"], 1000 * FakeLLM.calls)
-        # журнал перевірки й статистика
-        cli.main(["--log", str(log), "log-manual", "--course", "Системи ШІ", "--audio-min", "90", "--minutes", "75"])
-        cli.main(["--log", str(log), "log-review", "last", "--minutes", "1"])
-        from konspekt.stats import render_stats
-        st = render_stats(runlog.read(log))
-        self.assertIn("| Час людини на конспект, хв | 75.0 |", st)
+        self.assertIn("DTEND:20261212T235900", ics)
+        self.assertNotIn("презентацію", ics)
+        digest = (out / "digest.md").read_text(encoding="utf-8")
+        self.assertIn("⚠ Здати презентацію", digest)
+        rec = runlog.read(self.log)[-1]
+        self.assertEqual((rec["mails"], rec["candidates"], rec["llm_calls"]), (11, 8, 8))
 
-    def test_bad_json_is_retried(self):
-        FakeLLM.mode = "bad_once"
-        llm = LLMClient(LLMConfig(base_url=self.url, model="fake"))
-        data = llm.chat_json([{"role": "system", "content": "x"}, {"role": "user", "content": "y"}], {"type": "object"})
-        self.assertEqual(data["title"], "Вступ до RAG")
-        self.assertEqual(llm.usage.retries, 1)
+        # повторний прогін нічого не переобробляє
+        FakeLLM.calls = []
+        self.run_cli("run", str(MBOX), "--base-url", self.url, "--model", "fake")
+        self.assertEqual(FakeLLM.calls, [])
 
-    def test_server_down_message(self):
-        llm = LLMClient(LLMConfig(base_url="http://127.0.0.1:9/v1", model="fake", timeout=2))
-        with self.assertRaises(LLMError) as cm:
-            llm.chat([{"role": "user", "content": "hi"}])
-        self.assertIn("Чи запущено сервер моделі", str(cm.exception))
+        # оцінка проти розмітки
+        self.run_cli("eval", "--gold", str(GOLD))
+        ev = json.loads((out / "eval.json").read_text(encoding="utf-8"))
+        self.assertEqual(ev["gold_items"], 9)
+        self.assertEqual(ev["item_recall"], 1.0)
+        self.assertEqual(ev["unverified_false_positives"], 1)
+        self.assertAlmostEqual(ev["manual_tracked_rate"], 4 / 9)
+
+        # журнал до/після
+        self.run_cli("log-manual", "--mails", "120", "--minutes", "40")
+        self.run_cli("log-review", "last", "--minutes", "3")
+        from dedlainy.stats import render_stats
+        st = render_stats(runlog.read(self.log), ev)
+        self.assertIn("| Час людини на 100 листів, хв | 33.3 |", st)
+
+        # анонімізація доказів
+        names = self.tmp / "names.txt"
+        names.write_text("Кузьмін Іван Андрійович\n", encoding="utf-8")
+        self.run_cli("anonymize", "--to", str(self.tmp / "evidence"), "--names", str(names))
+        dump = "".join(p.read_text(encoding="utf-8") for p in (self.tmp / "evidence").rglob("*.*"))
+        for secret in ("o.petrenko@", "067 123 45 67", "Петренко", "Коваль", "abc123"):
+            self.assertNotIn(secret, dump)
+        self.assertIn("Відправник", dump)
+
+    def test_gold_template(self):
+        self.run_cli("run", str(MBOX), "--base-url", self.url, "--model", "fake", "--limit", "3")
+        self.run_cli("gold-template", str(self.tmp / "g.csv"))
+        lines = (self.tmp / "g.csv").read_text(encoding="utf-8-sig").splitlines()
+        self.assertEqual(len(lines), 4)
+        self.assertTrue(lines[0].startswith("msg_id,date,from,subject,task"))
+
+    def test_server_down(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cli("run", str(MBOX), "--base-url", "http://127.0.0.1:9/v1")
+        self.assertIn("Чи запущено сервер моделі", str(cm.exception.code))
 
 
 class UnitTest(unittest.TestCase):
-    def test_parse_json(self):
-        self.assertEqual(parse_json('```json\n{"a": 1}\n```'), {"a": 1})
-        self.assertEqual(parse_json('Ось: {"a": 2} готово'), {"a": 2})
-        with self.assertRaises(ValueError):
-            parse_json('{"a": 1' + "\u0000TRUNCATED")
+    def test_parse_and_clean(self):
+        mails = load_mails(str(MBOX))
+        self.assertEqual(len(mails), 11)
+        reply = next(m for m in mails if m.subject.startswith("Re:"))
+        self.assertNotIn("Нагадую", reply.body)  # процитований попередній лист відрізано
+        att = next(m for m in mails if m.attachments == ["Units_7-8_wordlist.pdf"])
+        self.assertIn("vocabulary test", att.body)
 
-    def test_validate_due(self):
-        self.assertEqual(validate_due({"due_date": "2026-12-12"}, "2026-12-08")["due_date"], "2026-12-12")
-        self.assertEqual(validate_due({"due_date": "2026-12-01"}, "2026-12-08")["due_date"], "")
-        self.assertEqual(validate_due({"due_date": "завтра"}, "2026-12-08")["due_date"], "")
+    def test_html_body(self):
+        raw = ("From: a@b.c\nSubject: =?utf-8?b?0KLQtdGB0YI=?=\nContent-Type: text/html; charset=utf-8\n\n"
+               "<html><style>p{}</style><p>Здати&nbsp;до <b>5 грудня</b></p></html>")
+        m = parse_message(email.message_from_bytes(raw.encode()))
+        self.assertEqual(m.subject, "Тест")
+        self.assertEqual(m.body, "Здати до 5 грудня")
 
-    def test_wer(self):
-        self.assertEqual(wer("Привіт, світ!", "привіт світ")[0], 0.0)
-        self.assertAlmostEqual(wer("а б в г", "а х в")[0], 0.5)
+    def test_clean_body_quote(self):
+        self.assertEqual(clean_body("Ок, буду.\n\nOn Mon, 1 Dec 2026 Петро <p@x.ua> wrote:\n> текст"), "Ок, буду.")
 
-    def test_eval_notes(self):
-        gold = json.loads((EX / "sample_gold.json").read_text(encoding="utf-8"))
-        notes = {"terms": [{"term": "RAG", "definition": ""}, {"term": "BM25", "definition": ""}],
-                 "tasks": [{"task": "Здати шосту лабораторну з RAG", "due_date": "2026-12-12"}]}
-        r = eval_notes(notes, gold)
-        self.assertEqual(r["tasks_matched"], 1)
-        self.assertEqual(r["due_date_acc"], 1.0)
-        self.assertGreaterEqual(r["terms_hit"], 2)
+    def test_prefilter(self):
+        mails = load_mails(str(MBOX))
+        pick = lambda prefix: next(m for m in mails if m.subject.startswith(prefix))  # noqa: E731
+        self.assertTrue(is_candidate(pick("Анкетування"))[0])
+        self.assertFalse(is_candidate(pick("Чорна"))[0])
+        self.assertFalse(is_candidate(pick("Виписка"))[0])
+        self.assertFalse(is_candidate(pick("mapz-kursova"))[0])
+        self.assertTrue(is_candidate(pick("Opens on"))[0])
 
-    def test_ics_fold_utf8(self):
-        ics = build_ics([{"task": "Дуже довга назва завдання " * 5, "due_date": "2026-12-12", "t": "00:00:01"}],
-                        "Системи ШІ", "2026-12-08", "a.m4a")
-        for line in ics.split("\r\n"):
-            self.assertLessEqual(len(line.encode("utf-8")), 75)
+    def test_quote_found(self):
+        m = load_mails(str(MBOX))[0]
+        m = next(x for x in load_mails(str(MBOX)) if "Лабораторна 6" in x.subject)
+        self.assertTrue(quote_found("Кінцевий термін: субота, 12 грудня 2026", m))
+        self.assertTrue(quote_found("кінцевий термін субота 12 грудня 2026 року", m))  # дрібна розбіжність
+        self.assertFalse(quote_found("здати до 20 грудня", m))
+
+    def test_anonymizer(self):
+        an = Anonymizer(["Кузьмін Іван Андрійович"])
+        an.sender("Олена Петренко", "o.petrenko@ztu.edu.ua")
+        an.sender("Moodle ЖДУ", "noreply@learn.ztu.edu.ua")
+        s = an.text("Івану Кузьміну від Олени Петренко (o.petrenko@ztu.edu.ua, +380671234567), див. Moodle https://x.ua/a?b=1")
+        for secret in ("Іван", "Кузьмін", "Олен", "Петренко", "o.petrenko", "671234567", "a?b=1"):
+            self.assertNotIn(secret, s)
+        self.assertIn("Moodle", s)  # назву сервісу не чіпаємо
+
+    def test_anonymizer_real_patterns(self):
+        an = Anonymizer([])
+        an.sender("Олег Власенко (via Google Chat)", "chat-noreply@google.com")
+        s = an.text("Користувач Олег Власенко надіслав повідомлення. Ігошев Кирило дав відгук. "
+                    "Пар з І.О. Рафальським не буде. Житомирська Політехніка, Комп'ютерні мережі.")
+        for secret in ("Олег", "Власенко", "Ігошев", "Кирило", "Рафальськ"):
+            self.assertNotIn(secret, s)
+        self.assertIn("Житомирська Політехніка", s)
+        an2 = Anonymizer(["Надія Кушнір"])
+        self.assertEqual(an2.text("Користувач <ім'я> надіслав повідомлення"), "Користувач <ім'я> надіслав повідомлення")
+
+    def test_date_without_basis_dropped(self):
+        from dedlainy.extract import validate_item
+        from dedlainy.mail import Mail
+        import datetime as dt
+        d = dt.datetime(2026, 12, 10, 1, 33).astimezone()
+        m = Mail("x", d, "", "", "Повідомлення", "Лаб. 2: розмістіть роботу в репозиторії й подайте повторно.")
+        it = validate_item({"task": "Подати лаб. 2", "due_date": "2026-12-10", "quote": "подайте повторно"}, m)
+        self.assertEqual(it["due_date"], "")
+        m2 = Mail("y", d, "", "", "Тест", "Тест закривається сьогодні о 18:00.")
+        it2 = validate_item({"task": "Пройти тест", "due_date": "2026-12-10", "quote": "закривається сьогодні о 18:00"}, m2)
+        self.assertEqual(it2["due_date"], "2026-12-10")
+
+    def test_merge_keeps_numbered_tasks_apart(self):
+        from dedlainy.extract import merge_items
+        res = {"is_study": True, "course": "МАПЗ", "items": [
+            {"task": f"Надіслати відеозахист лабораторної роботи №{n}", "kind": "захист", "due_date": "",
+             "due_time": "", "quote": "", "verified": True} for n in (5, 6, 7, 8)]}
+        out = merge_items([({"msg_id": "a", "date": "2026-12-10T01:33", "subject": "s"}, res)])
+        self.assertEqual(len(out), 4)
+
+    def test_imap_needs_credentials(self):
+        import os
+        os.environ.pop("DEDLAINY_IMAP_USER", None)
+        with self.assertRaises(RuntimeError):
+            load_mails("imap")
 
 
 if __name__ == "__main__":
