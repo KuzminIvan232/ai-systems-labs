@@ -2,6 +2,7 @@
 *.mbox
 !solution/examples/sample.mbox
 *.eml
+*.tmp
 state.json
 gold*.csv
 !solution/examples/sample_gold.csv
