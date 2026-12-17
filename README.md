@@ -21,6 +21,11 @@
 /lab3/runs/*
 /lab3/results.csv
 
+/lab5/01_bert_head.ipynb
+/lab5/02_chat_templates.ipynb
+/lab5/03_sft_lora.ipynb
+/lab5/ft_project.ipynb
+
 /mkr1/report.md
 /mkr1/solution/*
 /mkr1/evidence/*
@@ -59,6 +64,15 @@ NumPy, pandas, PyTorch і Matplotlib; лінійна регресія на PyTor
 - **Токенізатори** (словник 500): char-level BPE найкоротший (1.68 символа/токен), Unigram єдиний тримає частотне слово цілим, WordPiece найгірший (1.52).
 - **Sentiment-analysis** на 20 власних реченнях: `xlm-roberta (twitter)` accuracy 0.90, F1 0.91; `bert-multilingual (stars)` 0.75 / 0.71; `distilbert-multilingual` 0.60 / 0.33.
 - Застосунок «Радар відгуків» (Gradio): тональність і тема кожного речення відгуку, підсумок за темами.
+
+## Лабораторна 5. Донавчання моделей
+
+Три виконані демо-ноутбуки лекції 6 з відповідями на питання 1–30 (BERT з новою головою, шаблони розмови, SFT з LoRA) і власне донавчання: **Qwen3-1.7B + LoRA визначає рубрику української новини** (датасет FIdo-AI/ua-news, 5 рубрик) і відповідає JSON.
+
+- `01_bert_head.ipynb`, `02_chat_templates.ipynb`, `03_sft_lora.ipynb`: демо з секцією «Мої відповіді».
+- `ft_project.ipynb`: власна задача і звіт 1.6.
+- Результат на тесті: macro-F1 47,7 % → 78,9 %, accuracy 47,9 % → 83,8 %, валідний JSON 100 %, системний промпт 592 → 21 токен.
+- Виводи збережені з прогону на MacBook Air M4 (MPS). На Mac QLoRA пропущено (потрібна CUDA), а кількість кроків і розмір тесту зменшено; у Colab на T4 ноутбуки працюють з початковими параметрами. Ваги й адаптери в репозиторій не додано.
 
 ## МКР 1. Як я покращив своє життя за допомогою AI
 
